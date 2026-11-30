@@ -2389,25 +2389,25 @@ class TestBuildFilterConditions(unittest.TestCase):
     def test_simple_equality(self):
         conditions, params = _build_filter_conditions({"user_id": "alice"})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("payload->>%s = %s", conditions[0])
-        self.assertEqual(params, ["user_id", "alice"])
+        self.assertIn("payload->%s = %s::jsonb", conditions[0])
+        self.assertEqual(params, ["user_id", '"alice"'])
 
     def test_multiple_equalities(self):
         conditions, params = _build_filter_conditions({"user_id": "alice", "agent_id": "bot1"})
         self.assertEqual(len(conditions), 2)
-        self.assertEqual(params, ["user_id", "alice", "agent_id", "bot1"])
+        self.assertEqual(params, ["user_id", '"alice"', "agent_id", '"bot1"'])
 
     def test_eq_operator(self):
         conditions, params = _build_filter_conditions({"status": {"eq": "active"}})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("payload->>%s = %s", conditions[0])
-        self.assertEqual(params, ["status", "active"])
+        self.assertIn("payload->%s = %s::jsonb", conditions[0])
+        self.assertEqual(params, ["status", '"active"'])
 
     def test_ne_operator(self):
         conditions, params = _build_filter_conditions({"status": {"ne": "deleted"}})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("payload->>%s != %s", conditions[0])
-        self.assertEqual(params, ["status", "deleted"])
+        self.assertIn("payload->%s != %s::jsonb", conditions[0])
+        self.assertEqual(params, ["status", '"deleted"'])
 
     def test_gt_operator(self):
         conditions, params = _build_filter_conditions({"price": {"gt": 100}})
@@ -2443,14 +2443,14 @@ class TestBuildFilterConditions(unittest.TestCase):
     def test_in_operator(self):
         conditions, params = _build_filter_conditions({"status": {"in": ["active", "pending"]}})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("payload->>%s = ANY(%s)", conditions[0])
-        self.assertEqual(params, ["status", ["active", "pending"]])
+        self.assertIn("payload->%s = ANY(%s::jsonb[])", conditions[0])
+        self.assertEqual(params, ["status", ['"active"', '"pending"']])
 
     def test_nin_operator(self):
         conditions, params = _build_filter_conditions({"status": {"nin": ["deleted", "archived"]}})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("NOT (payload->>%s = ANY(%s))", conditions[0])
-        self.assertEqual(params, ["status", ["deleted", "archived"]])
+        self.assertIn("NOT (payload->%s = ANY(%s::jsonb[]))", conditions[0])
+        self.assertEqual(params, ["status", ['"deleted"', '"archived"']])
 
     def test_contains_operator(self):
         conditions, params = _build_filter_conditions({"name": {"contains": "alice"}})
@@ -2481,8 +2481,8 @@ class TestBuildFilterConditions(unittest.TestCase):
     def test_list_shorthand(self):
         conditions, params = _build_filter_conditions({"tags": ["a", "b", "c"]})
         self.assertEqual(len(conditions), 1)
-        self.assertIn("payload->>%s = ANY(%s)", conditions[0])
-        self.assertEqual(params, ["tags", ["a", "b", "c"]])
+        self.assertIn("payload->%s = ANY(%s::jsonb[])", conditions[0])
+        self.assertEqual(params, ["tags", ['"a"', '"b"', '"c"']])
 
     def test_or_operator(self):
         conditions, params = _build_filter_conditions({
@@ -2494,7 +2494,7 @@ class TestBuildFilterConditions(unittest.TestCase):
         self.assertEqual(len(conditions), 1)
         self.assertIn(" OR ", conditions[0])
         self.assertTrue(conditions[0].startswith("("))
-        self.assertEqual(params, ["user_id", "alice", "user_id", "bob"])
+        self.assertEqual(params, ["user_id", '"alice"', "user_id", '"bob"'])
 
     def test_not_operator(self):
         conditions, params = _build_filter_conditions({
@@ -2504,7 +2504,7 @@ class TestBuildFilterConditions(unittest.TestCase):
         })
         self.assertEqual(len(conditions), 1)
         self.assertTrue(conditions[0].startswith("NOT"))
-        self.assertEqual(params, ["status", "deleted"])
+        self.assertEqual(params, ["status", '"deleted"'])
 
     def test_or_with_operators(self):
         conditions, params = _build_filter_conditions({
@@ -2523,7 +2523,7 @@ class TestBuildFilterConditions(unittest.TestCase):
             "score": {"gte": 5},
         })
         self.assertEqual(len(conditions), 2)
-        self.assertIn("payload->>%s = %s", conditions[0])
+        self.assertIn("payload->%s = %s::jsonb", conditions[0])
         self.assertIn("(payload->>%s)::numeric >= %s", conditions[1])
 
     def test_unsupported_operator_raises(self):
@@ -2562,4 +2562,38 @@ class TestBuildFilterConditions(unittest.TestCase):
 
     def test_in_accepts_list_value(self):
         conditions, params = _build_filter_conditions({"user_id": {"in": ["alice", "bob"]}})
-        self.assertEqual(params, ["user_id", ["alice", "bob"]])
+        self.assertEqual(params, ["user_id", ['"alice"', '"bob"']])
+
+    def test_scientific_notation_float_scalar(self):
+        """Regression for #8069: str(1e-5) is '1e-05' but jsonb stores '0.00001';
+        params must carry the JSON literal so the ::jsonb cast compares numerically."""
+        conditions, params = _build_filter_conditions({"val": 1e-5})
+        self.assertIn("payload->%s = %s::jsonb", conditions[0])
+        self.assertEqual(params, ["val", "1e-05"])
+
+    def test_scientific_notation_float_operators(self):
+        conditions, params = _build_filter_conditions({"val": {"eq": 1e-5, "ne": 2e-3}})
+        self.assertEqual(len(conditions), 2)
+        self.assertIn("payload->%s = %s::jsonb", conditions[0])
+        self.assertIn("payload->%s != %s::jsonb", conditions[1])
+        self.assertEqual(params, ["val", "1e-05", "val", "0.002"])
+
+    def test_scientific_notation_in_and_list(self):
+        conditions, params = _build_filter_conditions({"val": {"in": [1e-5, 0.5]}})
+        self.assertIn("payload->%s = ANY(%s::jsonb[])", conditions[0])
+        self.assertEqual(params, ["val", ["1e-05", "0.5"]])
+        conditions, params = _build_filter_conditions({"val": [1e-5]})
+        self.assertIn("payload->%s = ANY(%s::jsonb[])", conditions[0])
+        self.assertEqual(params, ["val", ["1e-05"]])
+
+    def test_dict_and_none_values_serialize_as_json(self):
+        conditions, params = _build_filter_conditions({"meta": {"eq": {"a": 1}}, "missing": None})
+        self.assertEqual(params, ["meta", '{"a": 1}', "missing", "null"])
+
+    def test_boolean_in_list_uses_json_casing(self):
+        """Regression for #8025: in/nin and list filters must serialize booleans
+        as JSON true/false, not Python True/False."""
+        conditions, params = _build_filter_conditions({"flag": {"in": [True, False]}})
+        self.assertEqual(params, ["flag", ["true", "false"]])
+        conditions, params = _build_filter_conditions({"flag": [True]})
+        self.assertEqual(params, ["flag", ["true"]])

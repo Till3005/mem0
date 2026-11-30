@@ -34,14 +34,14 @@ from mem0.vector_stores.base import VectorStoreBase
 logger = logging.getLogger(__name__)
 
 OPERATOR_SQL_MAP = {
-    "eq": ("payload->>%s = %s", False),
-    "ne": ("payload->>%s != %s", False),
+    "eq": ("payload->%s = %s::jsonb", False),
+    "ne": ("payload->%s != %s::jsonb", False),
     "gt": ("(payload->>%s)::numeric > %s", True),
     "gte": ("(payload->>%s)::numeric >= %s", True),
     "lt": ("(payload->>%s)::numeric < %s", True),
     "lte": ("(payload->>%s)::numeric <= %s", True),
-    "in": ("payload->>%s = ANY(%s)", False),
-    "nin": ("NOT (payload->>%s = ANY(%s))", False),
+    "in": ("payload->%s = ANY(%s::jsonb[])", False),
+    "nin": ("NOT (payload->%s = ANY(%s::jsonb[]))", False),
     "contains": ("payload->>%s LIKE %s", False),
     "icontains": ("payload->>%s ILIKE %s", False),
 }
@@ -93,9 +93,9 @@ def _build_filter_conditions(filters):
                         raise ValueError(
                             f"Filter operator {op!r} for key {key!r} requires a list value, got {type(op_value).__name__}"
                         )
-                    str_list = [str(v) for v in op_value]
+                    json_list = [json.dumps(v) for v in op_value]
                     conditions.append(template)
-                    params.extend([key, str_list])
+                    params.extend([key, json_list])
                 elif op in ("contains", "icontains"):
                     escaped = str(op_value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                     conditions.append(template + " ESCAPE '\\'")
@@ -105,16 +105,13 @@ def _build_filter_conditions(filters):
                     if is_numeric:
                         params.extend([key, float(op_value)])
                     else:
-                        params.extend([key, str(op_value)])
+                        params.extend([key, json.dumps(op_value)])
         elif isinstance(value, list):
-            conditions.append("payload->>%s = ANY(%s)")
-            params.extend([key, [str(v) for v in value]])
+            conditions.append("payload->%s = ANY(%s::jsonb[])")
+            params.extend([key, [json.dumps(v) for v in value]])
         else:
-            conditions.append("payload->>%s = %s")
-            if isinstance(value, bool):
-                params.extend([key, json.dumps(value)])
-            else:
-                params.extend([key, str(value)])
+            conditions.append("payload->%s = %s::jsonb")
+            params.extend([key, json.dumps(value)])
 
     return conditions, params
 
