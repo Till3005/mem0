@@ -1,10 +1,11 @@
 import { AzureOpenAI } from "openai";
-import { LLM, LLMResponse } from "./base";
+import { LLM, LLMResponse, openAiSamplingParams } from "./base";
 import { LLMConfig, Message } from "../types";
 
 export class AzureOpenAILLM implements LLM {
   private client: AzureOpenAI;
   private model: string;
+  private samplingParams: Record<string, unknown>;
 
   constructor(config: LLMConfig) {
     if (!config.apiKey || !config.modelProperties?.endpoint) {
@@ -19,6 +20,7 @@ export class AzureOpenAILLM implements LLM {
       ...rest,
     });
     this.model = config.model || "gpt-6-luna";
+    this.samplingParams = openAiSamplingParams(config, this.model);
   }
 
   async generateResponse(
@@ -38,6 +40,7 @@ export class AzureOpenAILLM implements LLM {
         };
       }),
       model: this.model,
+      ...this.samplingParams,
       response_format: responseFormat as { type: "text" | "json_object" },
       ...(tools && { tools, tool_choice: "auto" }),
     });
@@ -71,6 +74,7 @@ export class AzureOpenAILLM implements LLM {
         };
       }),
       model: this.model,
+      ...this.samplingParams,
     });
 
     const response = completion.choices[0].message;

@@ -1,5 +1,5 @@
 import type { Mistral } from "@mistralai/mistralai";
-import { LLM, LLMResponse } from "./base";
+import { LLM, LLMResponse, isReasoningModel } from "./base";
 import { LLMConfig, Message } from "../types";
 import { loadPeer } from "../utils/load_peer";
 
@@ -7,6 +7,7 @@ export class MistralLLM implements LLM {
   private client!: Mistral;
   private model: string;
   private readonly apiKey: string;
+  private samplingParams: Record<string, unknown>;
 
   constructor(config: LLMConfig) {
     if (!config.apiKey) {
@@ -14,6 +15,15 @@ export class MistralLLM implements LLM {
     }
     this.apiKey = config.apiKey;
     this.model = config.model || "mistral-tiny-latest";
+    this.samplingParams = isReasoningModel(this.model, config)
+      ? {}
+      : {
+          ...(config.temperature != null && {
+            temperature: config.temperature,
+          }),
+          ...(config.topP != null && { topP: config.topP }),
+          ...(config.maxTokens != null && { maxTokens: config.maxTokens }),
+        };
   }
 
   private async ensureClient(): Promise<void> {
@@ -63,6 +73,7 @@ export class MistralLLM implements LLM {
       })),
       ...(tools && { tools }),
       ...(responseFormat && { response_format: responseFormat }),
+      ...this.samplingParams,
     });
 
     if (!response || !response.choices || response.choices.length === 0) {
@@ -105,6 +116,7 @@ export class MistralLLM implements LLM {
     const response = await this.client.chat.complete({
       model: this.model,
       messages: formattedMessages,
+      ...this.samplingParams,
     });
 
     if (!response || !response.choices || response.choices.length === 0) {

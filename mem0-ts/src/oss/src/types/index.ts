@@ -72,6 +72,12 @@ export interface LLMConfig {
   temperature?: number;
   topP?: number;
   maxTokens?: number;
+  /**
+   * Overrides the model-name heuristic that decides whether the provider
+   * accepts sampling parameters (`temperature`, `topP`, `maxTokens`). Set it
+   * for custom or versioned deployment names the heuristic cannot classify.
+   */
+  isReasoningModel?: boolean;
   // AWS Bedrock provider config (used when provider === "aws_bedrock").
   // Credentials otherwise resolve via the standard AWS credential chain.
   awsRegion?: string;
@@ -237,6 +243,7 @@ export const MemoryConfigSchema = z.object({
         temperature: z.number().optional(),
         topP: z.number().optional(),
         maxTokens: z.number().optional(),
+        isReasoningModel: z.boolean().optional(),
         awsRegion: z.string().optional(),
         awsAccessKeyId: z.string().optional(),
         awsSecretAccessKey: z.string().optional(),

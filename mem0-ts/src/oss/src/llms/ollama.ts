@@ -8,12 +8,18 @@ export class OllamaLLM implements LLM {
   private ollama!: Ollama;
   private model: string;
   private readonly host: string;
+  private options: Record<string, unknown>;
   // Using this variable to avoid calling the Ollama server multiple times
   private initialized: boolean = false;
 
   constructor(config: LLMConfig) {
     this.host = config.url || config.baseURL || "http://localhost:11434";
     this.model = config.model || "llama3.1:8b";
+    this.options = {
+      ...(config.temperature != null && { temperature: config.temperature }),
+      ...(config.maxTokens != null && { num_predict: config.maxTokens }),
+      ...(config.topP != null && { top_p: config.topP }),
+    };
     this.ensureModelExists().catch((err) => {
       logger.error(`Error ensuring model exists: ${err}`);
     });
@@ -51,6 +57,7 @@ export class OllamaLLM implements LLM {
       }),
       ...(responseFormat?.type === "json_object" && { format: "json" }),
       ...(tools && { tools, tool_choice: "auto" }),
+      ...(Object.keys(this.options).length > 0 && { options: this.options }),
     });
 
     const response = completion.message;
@@ -89,6 +96,7 @@ export class OllamaLLM implements LLM {
         };
       }),
       model: this.model,
+      ...(Object.keys(this.options).length > 0 && { options: this.options }),
     });
     const response = completion.message;
     return {

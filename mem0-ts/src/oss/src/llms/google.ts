@@ -7,10 +7,16 @@ export class GoogleLLM implements LLM {
   private google!: GoogleGenAI;
   private model: string;
   private readonly apiKey: string | undefined;
+  private generationConfig: Record<string, unknown>;
 
   constructor(config: LLMConfig) {
     this.apiKey = config.apiKey;
     this.model = config.model || "gemini-2.0-flash";
+    this.generationConfig = {
+      ...(config.temperature != null && { temperature: config.temperature }),
+      ...(config.topP != null && { topP: config.topP }),
+      ...(config.maxTokens != null && { maxOutputTokens: config.maxTokens }),
+    };
   }
 
   private async ensureClient(): Promise<void> {
@@ -67,6 +73,7 @@ export class GoogleLLM implements LLM {
     if (responseFormat?.type === "json_object") {
       config.responseMimeType = "application/json";
     }
+    Object.assign(config, this.generationConfig);
 
     const completion = await this.google.models.generateContent({
       contents,
@@ -98,6 +105,7 @@ export class GoogleLLM implements LLM {
     const completion = await this.google.models.generateContent({
       contents: this.formatContents(messages),
       model: this.model,
+      config: this.generationConfig,
     });
     const response = completion.candidates?.[0]?.content;
     const content =

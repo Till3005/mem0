@@ -1,5 +1,5 @@
 import type { Groq } from "groq-sdk";
-import { LLM, LLMResponse } from "./base";
+import { LLM, LLMResponse, openAiSamplingParams } from "./base";
 import { LLMConfig, Message } from "../types";
 import { loadPeer } from "../utils/load_peer";
 
@@ -7,6 +7,7 @@ export class GroqLLM implements LLM {
   private client!: Groq;
   private model: string;
   private readonly apiKey: string;
+  private samplingParams: Record<string, unknown>;
 
   constructor(config: LLMConfig) {
     const apiKey = config.apiKey || process.env.GROQ_API_KEY;
@@ -15,6 +16,7 @@ export class GroqLLM implements LLM {
     }
     this.apiKey = apiKey;
     this.model = config.model || "llama3-70b-8192";
+    this.samplingParams = openAiSamplingParams(config, this.model);
   }
 
   private async ensureClient(): Promise<void> {
@@ -42,6 +44,7 @@ export class GroqLLM implements LLM {
             : JSON.stringify(msg.content),
       })),
       response_format: responseFormat as { type: "text" | "json_object" },
+      ...this.samplingParams,
     });
 
     return response.choices[0].message.content || "";
@@ -58,6 +61,7 @@ export class GroqLLM implements LLM {
             ? msg.content
             : JSON.stringify(msg.content),
       })),
+      ...this.samplingParams,
     });
 
     const message = response.choices[0].message;
